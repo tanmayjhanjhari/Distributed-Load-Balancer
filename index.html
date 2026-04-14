@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Distributed Load Balancer — Live Simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ═══════════════════════════════════════════════
+   DESIGN SYSTEM
+═══════════════════════════════════════════════ */
+:root {
+  --bg:        #050b14;
+  --bg2:       #080f1c;
+  --surface:   #0d1829;
+  --surface2:  #111f35;
+  --border:    rgba(255,255,255,0.07);
+  --border2:   rgba(255,255,255,0.12);
+
+  --cyan:      #00e5ff;
+  --cyan-dim:  rgba(0,229,255,0.15);
+  --cyan-glow: rgba(0,229,255,0.35);
+  --green:     #00ff87;
+  --green-dim: rgba(0,255,135,0.12);
+  --orange:    #ff8c00;
+  --orange-dim:rgba(255,140,0,0.15);
+  --red:       #ff3b5c;
+  --red-dim:   rgba(255,59,92,0.15);
+  --purple:    #b388ff;
+  --purple-dim:rgba(179,136,255,0.15);
+  --yellow:    #ffd600;
+
+  --text:      #e2eaf5;
+  --text-muted:#6b7fa3;
+  --text-dim:  #3a4e6e;
+
+  --font-head: 'Syne', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+
+  --radius:    10px;
+  --transition:0.22s cubic-bezier(.4,0,.2,1);
+}
+
+*,*::before,*::after { box-sizing:border-box; margin:0; padding:0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* grid noise overlay */
+body::before {
+  content:'';
+  position:fixed; inset:0; pointer-events:none; z-index:0;
+  background-image:
+    linear-gradient(rgba(0,229,255,0.015) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,229,255,0.015) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+/* ═══ NAV ═══════════════════════════════════════ */
+nav {
+  position:sticky; top:0; z-index:100;
+  background: rgba(5,11,20,0.92);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
+  padding: 0 24px;
+  display: flex; align-items: center; justify-content: space-between;
+  height: 54px;
+}
+.nav-brand {
+  font-family: var(--font-head);
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--cyan);
+  letter-spacing: .02em;
+  display: flex; align-items: center; gap: 10px;
+}
+.nav-brand .dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 10px var(--green);
+  animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%,100%{ opacity:1; transform:scale(1); }
+  50%     { opacity:.6; transform:scale(1.3); }
+}
+.nav-tabs {
+  display: flex; gap: 4px;
+}
+.nav-tab {
+  padding: 6px 18px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  cursor: pointer;
+  transition: var(--transition);
+  letter-spacing:.04em;
+}
+.nav-tab:hover { color: var(--text); background: var(--surface); }
+.nav-tab.active {
+  color: var(--cyan);
+  background: var(--cyan-dim);
+  border-color: rgba(0,229,255,0.25);
+}
+.nav-badge {
+  font-size: 11px;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  padding: 3px 10px;
+  border-radius: 20px;
+}
+
+/* ═══ LAYOUT ════════════════════════════════════ */
+.page { display:none; padding: 20px 24px 40px; position:relative; z-index:1; }
+.page.active { display:block; }
+
+.page-header {
+  margin-bottom: 20px;
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 16px;
+}
+.page-title {
+  font-family: var(--font-head);
+  font-size: 22px; font-weight: 800;
+  color: var(--text);
+  line-height: 1.2;
+}
+.page-title span { color: var(--cyan); }
+.page-sub {
+  font-size: 12px; color: var(--text-muted);
+  margin-top: 4px; line-height: 1.6;
+}
+
+/* ═══ CARDS ═════════════════════════════════════ */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+.card-title {
+  font-family: var(--font-head);
+  font-size: 11px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .1em;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+  display: flex; align-items: center; gap: 8px;
+}
+.card-title .accent { color: var(--cyan); }
+
+/* ═══ BUTTONS ═══════════════════════════════════ */
+.btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 8px 18px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  font-family: var(--font-mono);
+  font-size: 12px; font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition);
+  letter-spacing:.03em;
+  white-space: nowrap;
+}
+.btn:active { transform: scale(.97); }
+.btn-primary {
+  background: var(--cyan); color: #000;
+  border-color: var(--cyan);
+}
+.btn-primary:hover { box-shadow: 0 0 20px var(--cyan-glow); }
+.btn-success {
+  background: var(--green-dim); color: var(--green);
+  border-color: rgba(0,255,135,0.3);
+}
+.btn-success:hover { background: rgba(0,255,135,0.22); }
+.btn-danger {
+  background: var(--red-dim); color: var(--red);
+  border-color: rgba(255,59,92,0.3);
+}
+.btn-danger:hover { background: rgba(255,59,92,0.22); }
+.btn-warn {
+  background: var(--orange-dim); color: var(--orange);
+  border-color: rgba(255,140,0,0.3);
+}
+.btn-warn:hover { background: rgba(255,140,0,0.22); }
+.btn-ghost {
+  background: var(--surface2); color: var(--text-muted);
+  border-color: var(--border);
+}
+.btn-ghost:hover { color: var(--text); border-color: var(--border2); }
+.btn:disabled { opacity:.35; cursor:not-allowed; pointer-events:none; }
+
+/* ═══ SPEED CONTROL ═════════════════════════════ */
+.speed-control {
+  display: flex; align-items: center; gap: 10px;
+}
+.speed-label { font-size:11px; color:var(--text-muted); }
+.speed-select {
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  color: var(--cyan);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  outline: none;
+}
+
+/* ═══════════════════════════════════════════════
+   PAGE 1 — ROUND ROBIN SIMULATOR
+═══════════════════════════════════════════════ */
+.rr-layout {
+  display: grid;
+  grid-template-columns: 1fr 340px;
+  grid-template-rows: auto 1fr;
+  gap: 16px;
+}
+.rr-arena {
+  grid-row: 1 / 3;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  min-height: 500px;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── ARENA header ── */
+.arena-header {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.arena-status {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 11px; color: var(--text-muted);
+}
+.arena-status .led {
+  width: 7px; height:7px; border-radius:50%;
+  background: var(--text-dim);
+}
+.arena-status.running .led {
+  background: var(--green);
+  box-shadow: 0 0 8px var(--green);
+  animation: pulse 1s infinite;
+}
+.arena-controls {
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+}
+
+/* ── VISUAL STAGE ── */
+.arena-stage {
+  flex: 1;
+  padding: 30px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  position: relative;
+}
+
+/* client block */
+.client-block {
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  padding: 10px 20px;
+  display: flex; align-items: center; gap: 10px;
+  font-size: 12px;
+  position: relative;
+  z-index: 2;
+  width: 200px;
+  justify-content: center;
+}
+.client-block .icon { font-size:18px; }
+.client-block .label { font-weight:600; color: var(--text); }
+.client-block .sublabel { font-size:10px; color:var(--text-muted); }
+
+/* arrow track */
+.arrow-track {
+  width: 2px;
+  height: 50px;
+  background: linear-gradient(to bottom, var(--cyan-dim), var(--cyan));
+  position: relative;
+  margin: 0 auto;
+}
+.arrow-track::after {
+  content:'';
+  position:absolute; bottom:-6px; left:-4px;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 8px solid var(--cyan);
+}
+
+/* LB block */
+.lb-block {
+  background: linear-gradient(135deg, var(--surface2) 0%, rgba(0,229,255,0.06) 100%);
+  border: 1.5px solid rgba(0,229,255,0.3);
+  border-radius: 10px;
+  padding: 14px 28px;
+  display: flex; align-items: center; gap: 14px;
+  font-size: 13px;
+  position: relative;
+  z-index: 2;
+  width: 260px;
+  box-shadow: 0 0 30px rgba(0,229,255,0.08);
+  transition: box-shadow var(--transition);
+}
+.lb-block.active-glow {
+  box-shadow: 0 0 40px rgba(0,229,255,0.25);
+  border-color: var(--cyan);
+}
+.lb-block .lb-icon {
+  width: 36px; height:36px;
+  background: var(--cyan-dim);
+  border-radius: 8px;
+  display: flex; align-items:center; justify-content:center;
+  font-size:18px;
+  border: 1px solid rgba(0,229,255,0.2);
+}
+.lb-block .lb-label { font-family:var(--font-head); font-weight:700; color:var(--cyan); font-size:13px; }
+.lb-block .lb-algo { font-size:10px; color:var(--text-muted); margin-top:2px; }
+.lb-index-badge {
+  position:absolute; top:-10px; right:-10px;
+  background: var(--cyan); color:#000;
+  font-size:10px; font-weight:700;
+  padding:2px 8px; border-radius:20px;
+  font-family:var(--font-mono);
+}
+
+/* fan-out */
+.fanout {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  position: relative;
+  height: 60px;
+}
+/* individual server wires drawn by JS */
+.fanout-wire {
+  position:absolute;
+  top:0; left:50%;
+  width: 1.5px;
+  transform-origin: top center;
+  transition: background var(--transition);
+}
+
+/* server pool */
+.server-pool {
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+  flex-wrap: wrap;
+  width: 100%;
+  max-width: 600px;
+}
+.server-card {
+  width: 140px;
+  background: var(--surface2);
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 12px;
+  text-align: center;
+  position: relative;
+  transition: border-color var(--transition), box-shadow var(--transition), transform .15s;
+  cursor: pointer;
+}
+.server-card:hover { transform: translateY(-2px); }
+.server-card.active  { border-color: rgba(0,255,135,0.35); }
+.server-card.target  {
+  border-color: var(--cyan);
+  box-shadow: 0 0 28px rgba(0,229,255,0.3);
+  animation: server-ping .5s ease-out;
+}
+.server-card.crashed {
+  border-color: rgba(255,59,92,0.4);
+  background: rgba(255,59,92,0.04);
+}
+.server-card.recovering {
+  border-color: rgba(255,140,0,0.4);
+  animation: recovering-blink 1s ease-in-out infinite;
+}
+@keyframes server-ping {
+  0%  { box-shadow: 0 0 0 rgba(0,229,255,.6); }
+  50% { box-shadow: 0 0 40px rgba(0,229,255,.4); }
+  100%{ box-shadow: 0 0 28px rgba(0,229,255,.3); }
+}
+@keyframes recovering-blink {
+  0%,100%{ border-color: rgba(255,140,0,.2); }
+  50%    { border-color: rgba(255,140,0,.7); }
+}
+
+.server-icon { font-size:24px; margin-bottom:6px; }
+.server-name {
+  font-family: var(--font-head); font-size:12px; font-weight:700;
+  color: var(--text); margin-bottom:4px;
+}
+.server-status-badge {
+  font-size:10px; font-weight:600;
+  padding:2px 10px; border-radius:20px;
+  display:inline-block; margin-bottom:8px;
+}
+.status-active  { background:var(--green-dim); color:var(--green); }
+.status-crashed { background:var(--red-dim);   color:var(--red);   }
+.status-recovering { background:var(--orange-dim); color:var(--orange); }
+
+.server-count {
+  font-size:22px; font-weight:700; font-family:var(--font-head);
+  color: var(--cyan); line-height:1;
+}
+.server-count-label { font-size:10px; color:var(--text-muted); margin-top:2px; }
+.server-bar {
+  margin-top:8px;
+  height:3px; border-radius:2px;
+  background: var(--border);
+  overflow: hidden;
+}
+.server-bar-fill {
+  height:100%; border-radius:2px;
+  background: var(--cyan);
+  transition: width .4s ease;
+}
+.server-card.crashed .server-bar-fill { background: var(--red); }
+
+/* crash / recover buttons inside card */
+.server-actions {
+  margin-top:10px;
+  display:flex; gap:5px; justify-content:center;
+}
+.btn-mini {
+  font-size:10px; padding:4px 9px;
+  border-radius:5px; border:1px solid transparent;
+  cursor:pointer; transition:var(--transition); font-family:var(--font-mono);
+  font-weight:600;
+}
+.btn-mini-danger { background:var(--red-dim); color:var(--red); border-color:rgba(255,59,92,.25); }
+.btn-mini-danger:hover { background:rgba(255,59,92,.22); }
+.btn-mini-success { background:var(--green-dim); color:var(--green); border-color:rgba(0,255,135,.25); }
+.btn-mini-success:hover { background:rgba(0,255,135,.22); }
+
+/* flying packet animation */
+.packet {
+  position:absolute;
+  width:12px; height:12px; border-radius:50%;
+  background:var(--cyan);
+  box-shadow: 0 0 12px var(--cyan);
+  pointer-events:none;
+  z-index:10;
+  transition: none;
+}
+
+/* ── RIGHT PANEL ── */
+.rr-stats-row {
+  display:grid; grid-template-columns:1fr 1fr; gap:10px;
+}
+.stat-box {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius:8px;
+  padding:12px;
+  text-align:center;
+}
+.stat-box .stat-num {
+  font-size:26px; font-weight:700; font-family:var(--font-head);
+  color:var(--cyan); line-height:1;
+}
+.stat-box .stat-label {
+  font-size:10px; color:var(--text-muted); margin-top:4px; text-transform:uppercase; letter-spacing:.08em;
+}
+
+/* log panel */
+.log-panel {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  display: flex; flex-direction: column;
+  max-height: 340px;
+}
+.log-header {
+  padding:10px 14px;
+  border-bottom:1px solid var(--border);
+  display:flex; align-items:center; justify-content:space-between;
+}
+.log-title {
+  font-size:11px; color:var(--text-muted); text-transform:uppercase; letter-spacing:.1em; font-weight:600;
+}
+.log-clear {
+  font-size:10px; color:var(--text-dim); background:none; border:none; cursor:pointer;
+  font-family:var(--font-mono); transition:var(--transition);
+}
+.log-clear:hover { color:var(--red); }
+.log-body {
+  flex:1; overflow-y:auto; padding:10px 14px;
+  display:flex; flex-direction:column; gap:4px;
+}
+.log-body::-webkit-scrollbar { width:4px; }
+.log-body::-webkit-scrollbar-track { background:transparent; }
+.log-body::-webkit-scrollbar-thumb { background:var(--border2); border-radius:2px; }
+.log-entry {
+  font-size:11px; line-height:1.6;
+  padding:4px 8px; border-radius:5px;
+  border-left:2px solid var(--border);
+  animation: log-in .2s ease-out;
+}
+@keyframes log-in {
+  from { opacity:0; transform:translateX(-6px); }
+  to   { opacity:1; transform:translateX(0); }
+}
+.log-entry.success { border-left-color:var(--green); background:var(--green-dim); }
+.log-entry.alert   { border-left-color:var(--red);   background:var(--red-dim);   }
+.log-entry.info    { border-left-color:var(--cyan);  background:var(--cyan-dim);  }
+.log-entry.warn    { border-left-color:var(--orange);background:var(--orange-dim);}
+.log-time { color:var(--text-dim); margin-right:6px; }
+
+/* ═══════════════════════════════════════════════
+   PAGE 2 — PRIORITY QUEUE SIMULATOR
+═══════════════════════════════════════════════ */
+.pq-layout {
+  display: grid;
+  grid-template-columns: 1fr 320px;
+  gap: 16px;
+}
+.pq-arena {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  display:flex; flex-direction:column;
+}
+
+/* priority queue visual */
+.pq-stage {
+  padding: 20px;
+  flex:1;
+}
+.pq-queue-visual {
+  display:flex; gap:8px;
+  flex-wrap:wrap;
+  margin-bottom:18px;
+  min-height:56px;
+  padding:10px;
+  background:var(--bg2);
+  border:1px solid var(--border);
+  border-radius:8px;
+  align-items:center;
+}
+.pq-queue-label {
+  font-size:10px; color:var(--text-muted); text-transform:uppercase; letter-spacing:.1em;
+  width:100%; margin-bottom:4px;
+}
+.pq-item {
+  display:flex; flex-direction:column; align-items:center; gap:2px;
+  padding:6px 10px; border-radius:7px;
+  font-size:11px; font-weight:600;
+  border:1px solid transparent;
+  animation: pq-enter .2s ease-out;
+  transition: var(--transition);
+  position: relative;
+}
+@keyframes pq-enter {
+  from { opacity:0; transform:scale(.8) translateY(-8px); }
+  to   { opacity:1; transform:scale(1) translateY(0); }
+}
+@keyframes pq-exit {
+  to { opacity:0; transform:scale(.7) translateY(8px); }
+}
+.pq-item .pq-req-id  { font-size:10px; opacity:.7; }
+.pq-item .pq-req-pri { font-size:13px; font-family:var(--font-head); }
+.pq-item .pq-req-type{ font-size:9px;  opacity:.6; }
+.pq-item.high   { background:rgba(255,59,92,.15);  border-color:rgba(255,59,92,.4);  color:var(--red);    }
+.pq-item.medium { background:rgba(255,214,0,.1);   border-color:rgba(255,214,0,.35); color:var(--yellow); }
+.pq-item.low    { background:rgba(107,127,163,.15);border-color:rgba(107,127,163,.3);color:var(--text-muted); }
+.pq-item.being-processed {
+  animation: processing-pulse .4s ease-in-out 3;
+}
+@keyframes processing-pulse {
+  0%,100%{ transform:scale(1); }
+  50%    { transform:scale(1.12); box-shadow:0 0 20px currentColor; }
+}
+
+/* server row for PQ */
+.pq-server-row {
+  display:flex; gap:12px; flex-wrap:wrap;
+}
+.pq-server {
+  flex:1; min-width:120px;
+  background:var(--surface2);
+  border:1.5px solid var(--border);
+  border-radius:10px;
+  padding:12px;
+  text-align:center;
+  transition: border-color var(--transition), box-shadow var(--transition);
+  position:relative;
+}
+.pq-server.active  { border-color:rgba(0,255,135,.35); }
+.pq-server.target  {
+  border-color:var(--purple);
+  box-shadow:0 0 24px rgba(179,136,255,.3);
+  animation:server-ping .5s ease-out;
+}
+.pq-server.crashed { border-color:rgba(255,59,92,.3); background:rgba(255,59,92,.03); }
+.pq-server-icon  { font-size:22px; }
+.pq-server-name  { font-size:11px; font-weight:700; font-family:var(--font-head); margin:4px 0 3px; }
+.pq-server-weight{
+  font-size:10px; color:var(--text-muted);
+  background:var(--purple-dim); border-radius:20px;
+  padding:1px 8px; display:inline-block; margin-bottom:6px;
+}
+.pq-server-stats { font-size:11px; color:var(--cyan); font-weight:700; }
+
+/* PQ controls */
+.pq-controls {
+  padding:12px 18px;
+  border-top:1px solid var(--border);
+  display:flex; gap:8px; flex-wrap:wrap; align-items:center;
+}
+
+/* PQ right panel */
+.pq-right { display:flex; flex-direction:column; gap:14px; }
+
+/* ── 3-Queue Lane Layout ── */
+.pq-lanes {
+  display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;
+  margin-bottom:14px;
+}
+.pq-lane {
+  border-radius:9px; overflow:hidden;
+  border:1.5px solid var(--border);
+  transition:border-color .2s, box-shadow .2s;
+  background:var(--surface2);
+}
+.pq-lane.active-lane {
+  box-shadow:0 0 18px rgba(179,136,255,.25);
+  border-color:var(--purple) !important;
+}
+.pq-lane-head {
+  padding:8px 12px;
+  display:flex; align-items:center; justify-content:space-between;
+  font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.08em;
+}
+.pq-lane-head.high   { background:rgba(255,59,92,.18);  color:var(--red);    border-bottom:1px solid rgba(255,59,92,.25); }
+.pq-lane-head.medium { background:rgba(255,214,0,.12);  color:var(--yellow); border-bottom:1px solid rgba(255,214,0,.25); }
+.pq-lane-head.low    { background:rgba(107,127,163,.14);color:var(--text-muted); border-bottom:1px solid rgba(107,127,163,.2); }
+.pq-lane-badge {
+  font-size:12px; font-weight:700; font-family:var(--font-head);
+  background:rgba(0,0,0,.3); border-radius:20px; padding:1px 8px;
+}
+.pq-lane-body {
+  padding:8px; min-height:60px; display:flex; flex-direction:column; gap:5px;
+}
+.pq-empty-label {
+  font-size:10px; color:var(--text-dim); padding:10px 4px; text-align:center;
+}
+
+/* ── Request chip inside queue lane ── */
+.pq-chip {
+  border-radius:7px; padding:5px 8px;
+  border:1px solid transparent;
+  font-size:10px; transition:.15s;
+  position:relative; overflow:hidden;
+}
+.pq-chip.high   { background:rgba(255,59,92,.15);  border-color:rgba(255,59,92,.4);  color:var(--red);    }
+.pq-chip.medium { background:rgba(255,214,0,.10);  border-color:rgba(255,214,0,.35); color:var(--yellow); }
+.pq-chip.low    { background:rgba(107,127,163,.14);border-color:rgba(107,127,163,.3);color:var(--text-muted); }
+.pq-chip.processing {
+  outline:2px solid var(--purple);
+  box-shadow:0 0 14px rgba(179,136,255,.4);
+  animation:chip-pulse .5s ease-in-out infinite;
+}
+@keyframes chip-pulse { 0%,100%{opacity:1}50%{opacity:.7} }
+
+.pq-chip-id   { font-weight:700; font-size:11px; font-family:var(--font-head); }
+.pq-chip-type { font-size:9px; opacity:.75; margin:1px 0; }
+.pq-chip-burst{ font-size:10px; font-weight:700; }
+.pq-chip-bar  { height:3px; background:rgba(255,255,255,.12); border-radius:2px; margin-top:4px; overflow:hidden; }
+.pq-chip-bar-fill { height:100%; background:currentColor; border-radius:2px; transition:width .3s ease; opacity:.6; }
+
+/* ── Active queue indicator ── */
+.pq-active-indicator {
+  display:flex; align-items:center; gap:8px;
+  padding:8px 12px; margin-bottom:10px;
+  border-radius:7px; font-size:11px; font-weight:700;
+  background:rgba(179,136,255,.1); border:1px solid rgba(179,136,255,.25);
+  color:var(--purple);
+}
+
+/* ── Gantt chart ── */
+.pq-gantt-wrap {
+  margin-top:10px;
+  background:var(--bg2);
+  border:1px solid var(--border);
+  border-radius:8px; overflow:hidden;
+}
+.pq-gantt-title {
+  padding:7px 12px;
+  font-size:10px; text-transform:uppercase; letter-spacing:.1em;
+  color:var(--text-muted); border-bottom:1px solid var(--border);
+  font-weight:700;
+}
+.gantt-row {
+  display:flex; height:32px; width:100%;
+}
+.gantt-block {
+  height:100%; min-width:4px;
+  display:flex; align-items:center; justify-content:center;
+  font-size:8px; font-weight:700; color:rgba(0,0,0,.7);
+  transition:opacity .2s; cursor:default; overflow:hidden;
+  border-right:1px solid rgba(0,0,0,.2);
+}
+.gantt-labels {
+  display:flex; justify-content:space-between;
+  padding:3px 6px; font-size:9px; color:var(--text-dim);
+}
+#pq-gantt { padding:8px; min-height:50px; }
+
+/* ── weight selector ── */
+.weight-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.weight-item { background:var(--surface2); border:1px solid var(--border); border-radius:7px; padding:8px 10px; }
+.weight-item label { font-size:10px; color:var(--text-muted); display:block; margin-bottom:4px; }
+.weight-item .wval { font-size:12px; color:var(--purple); font-weight:600; text-align:right; display:block; }
+
+/* ═══════════════════════════════════════════════
+   PAGE 3 — COMPARISON
+═══════════════════════════════════════════════ */
+.cmp-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+.cmp-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; }
+.cmp-head { padding:14px 18px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); }
+.cmp-head-icon { width:32px; height:32px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:16px; }
+.cmp-head-title { font-family:var(--font-head); font-size:14px; font-weight:700; }
+.cmp-head-sub   { font-size:11px; color:var(--text-muted); margin-top:1px; }
+.cmp-body       { padding:16px; }
+.cmp-bar-row    { margin-bottom:10px; }
+.cmp-bar-label  { display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted); margin-bottom:4px; }
+.cmp-bar-val    { color:var(--text); font-weight:600; }
+.cmp-bar-track  { height:6px; background:var(--surface2); border-radius:3px; overflow:hidden; }
+.cmp-bar-fill   { height:100%; border-radius:3px; transition:width 1s cubic-bezier(.4,0,.2,1); }
+.cmp-verdict    { padding:12px 16px; background:var(--surface2); border:1px solid var(--border); border-radius:8px; font-size:12px; color:var(--text-muted); line-height:1.8; margin-top:16px; }
+.cmp-verdict strong { color:var(--cyan); font-family:var(--font-head); font-size:13px; }
+.cmp-run-section { display:flex; gap:10px; margin-bottom:12px; align-items:center; flex-wrap:wrap; }
+
+/* toast */
+.toast { position:fixed; bottom:24px; right:24px; z-index:999; background:var(--surface2); border:1px solid var(--border2); border-radius:9px; padding:12px 18px; font-size:12px; color:var(--text); box-shadow:0 8px 32px rgba(0,0,0,.5); display:flex; align-items:center; gap:10px; animation:toast-in .25s ease-out; max-width:320px; }
+.toast.hidden { animation:toast-out .2s ease-in forwards; }
+@keyframes toast-in  { from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)} }
+@keyframes toast-out { to  {opacity:0;transform:translateY(12px)} }
+
+@media(max-width:900px) {
+  .rr-layout,.pq-layout { grid-template-columns:1fr; }
+  .pq-lanes { grid-template-columns:1fr; }
+  .cmp-grid { grid-template-columns:1fr; }
+  .rr-arena { min-height:400px; }
+}
+::-webkit-scrollbar { width:5px; height:5px; }
+::-webkit-scrollbar-track { background:var(--bg); }
+::-webkit-scrollbar-thumb { background:var(--surface2); border-radius:3px; }
+</style>
+</head>
+<body>
+
+<!-- ── NAV ──────────────────────────────────────── -->
+<nav>
+  <div class="nav-brand">
+    <div class="dot"></div>
+    LB Simulator
+  </div>
+  <div class="nav-tabs">
+    <button class="nav-tab active" onclick="showPage('rr')">⚙ Round Robin</button>
+    <button class="nav-tab" onclick="showPage('pq')">🔺 Priority Queue</button>
+    <button class="nav-tab" onclick="showPage('cmp')">📊 Comparison</button>
+  </div>
+  <div class="nav-badge" id="nav-info">Distributed Load Balancer — Demo</div>
+</nav>
+
+<!-- ═══════════════════════════════════════════════
+     PAGE 1  —  ROUND ROBIN
+═══════════════════════════════════════════════ -->
+<div class="page active" id="page-rr">
+  <div class="page-header">
+    <div>
+      <div class="page-title">Round Robin <span>+ Fault Tolerance</span></div>
+      <div class="page-sub">Requests cycle through servers 1→2→3→1… Failed servers are auto-skipped. Click a server card to crash or recover it.</div>
+    </div>
+  </div>
+
+  <div class="rr-layout">
+    <!-- ARENA -->
+    <div class="rr-arena">
+      <div class="arena-header">
+        <div class="arena-status" id="rr-status-badge">
+          <div class="led"></div>
+          <span id="rr-status-text">Idle — press Start</span>
+        </div>
+        <div class="arena-controls">
+          <div class="speed-control">
+            <span class="speed-label">Servers:</span>
+            <select class="speed-select" id="rr-server-count" onchange="rrRebuild()">
+              <option value="2">2</option>
+              <option value="3" selected>3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+            </select>
+          </div>
+          <div class="speed-control">
+            <span class="speed-label">Speed:</span>
+            <select class="speed-select" id="rr-speed">
+              <option value="1200">Slow</option>
+              <option value="700" selected>Normal</option>
+              <option value="350">Fast</option>
+              <option value="100">Turbo</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" id="rr-start-btn" onclick="rrStart()">▶ Start</button>
+          <button class="btn btn-ghost" id="rr-step-btn" onclick="rrStep()">⏭ Step</button>
+          <button class="btn btn-ghost" id="rr-reset-btn" onclick="rrReset()">↺ Reset</button>
+        </div>
+      </div>
+
+      <div class="arena-stage" id="rr-stage">
+        <!-- Client -->
+        <div class="client-block">
+          <span class="icon">💻</span>
+          <div>
+            <div class="label">Clients</div>
+            <div class="sublabel">Sending requests…</div>
+          </div>
+        </div>
+
+        <!-- Arrow down to LB -->
+        <div class="arrow-track" id="rr-arrow-c2lb"></div>
+
+        <!-- LB -->
+        <div class="lb-block" id="rr-lb">
+          <div class="lb-icon">⚖️</div>
+          <div>
+            <div class="lb-label">Load Balancer</div>
+            <div class="lb-algo">Round Robin Algorithm</div>
+          </div>
+          <div class="lb-index-badge" id="rr-idx-badge">idx: 0</div>
+        </div>
+
+        <!-- Fan-out spacer -->
+        <div style="height:52px;width:100%;position:relative;" id="rr-fanout"></div>
+
+        <!-- Server pool -->
+        <div class="server-pool" id="rr-server-pool"></div>
+      </div>
+    </div>
+
+    <!-- RIGHT: stats + log -->
+    <div style="display:flex;flex-direction:column;gap:14px;">
+      <div class="card">
+        <div class="card-title"><span class="accent">◈</span> Live Stats</div>
+        <div class="rr-stats-row">
+          <div class="stat-box"><div class="stat-num" id="st-total">0</div><div class="stat-label">Total Sent</div></div>
+          <div class="stat-box"><div class="stat-num" id="st-ok" style="color:var(--green)">0</div><div class="stat-label">Handled ✔</div></div>
+          <div class="stat-box"><div class="stat-num" id="st-drop" style="color:var(--red)">0</div><div class="stat-label">Dropped ✖</div></div>
+          <div class="stat-box"><div class="stat-num" id="st-down" style="color:var(--orange)">0</div><div class="stat-label">Servers Down</div></div>
+        </div>
+      </div>
+
+      <div class="card" style="padding:0;overflow:hidden;">
+        <div class="card-title" style="padding:12px 14px 0;"><span class="accent">◈</span> Request Batch</div>
+        <div style="padding:0 14px 12px;display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:11px;color:var(--text-muted);">How many requests to auto-send:</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-ghost" onclick="rrSetBatch(6)">6</button>
+            <button class="btn btn-ghost" onclick="rrSetBatch(12)">12</button>
+            <button class="btn btn-ghost" onclick="rrSetBatch(18)">18</button>
+            <button class="btn btn-ghost" onclick="rrSetBatch(30)">30</button>
+          </div>
+          <div style="font-size:11px;color:var(--text-muted);">Batch size: <span id="rr-batch-label" style="color:var(--cyan)">12</span></div>
+        </div>
+      </div>
+
+      <div class="log-panel" style="flex:1;">
+        <div class="log-header">
+          <span class="log-title">Event Log</span>
+          <button class="log-clear" onclick="clearLog('rr-log')">clear</button>
+        </div>
+        <div class="log-body" id="rr-log"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════
+     PAGE 2  —  PRIORITY QUEUE USING ROUND ROBIN
+═══════════════════════════════════════════════ -->
+<div class="page" id="page-pq">
+  <div class="page-header">
+    <div>
+      <div class="page-title">Priority Queue <span>using Round Robin</span></div>
+      <div class="page-sub">
+        Requests are split into <b style="color:var(--red)">HIGH</b>, <b style="color:var(--yellow)">MEDIUM</b>, and <b style="color:var(--text-muted)">LOW</b> queues.
+        Scheduler always runs the <b>HIGH queue first</b> using Round Robin with a time quantum.
+        Only when HIGH is empty → move to MEDIUM → then LOW.
+        Unfinished requests go to the back of the <em>same</em> queue.
+      </div>
+    </div>
+  </div>
+
+  <div class="pq-layout">
+    <!-- LEFT: main arena -->
+    <div class="pq-arena">
+      <div class="arena-header">
+        <div class="arena-status" id="pq-status-badge">
+          <div class="led"></div>
+          <span id="pq-status-text">Idle — press Start</span>
+        </div>
+        <div class="arena-controls">
+          <div class="speed-control">
+            <span class="speed-label">Quantum:</span>
+            <select class="speed-select" id="pq-quantum" onchange="$('pq-quantum-display').textContent=this.value">
+              <option value="1">q=1</option>
+              <option value="2" selected>q=2</option>
+              <option value="3">q=3</option>
+              <option value="4">q=4</option>
+            </select>
+          </div>
+          <div class="speed-control">
+            <span class="speed-label">Speed:</span>
+            <select class="speed-select" id="pq-speed">
+              <option value="1400">Slow</option>
+              <option value="800" selected>Normal</option>
+              <option value="400">Fast</option>
+              <option value="150">Turbo</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" id="pq-start-btn" onclick="pqStart()">&#9654; Start</button>
+          <button class="btn btn-ghost" onclick="pqStep()">&#9197; Step</button>
+          <button class="btn btn-ghost" onclick="pqReset()">&#8635; Reset</button>
+        </div>
+      </div>
+
+      <div class="pq-stage">
+        <!-- 3 queue lanes -->
+        <div class="pq-lanes">
+          <div class="pq-lane" id="pq-high-lane">
+            <div class="pq-lane-head high">
+              <span>HIGH Queue</span>
+              <span class="pq-lane-badge" id="pq-high-count-badge">0</span>
+            </div>
+            <div class="pq-lane-body" id="pq-high-list"><span class="pq-empty-label">empty</span></div>
+          </div>
+          <div class="pq-lane" id="pq-med-lane">
+            <div class="pq-lane-head medium">
+              <span>MEDIUM Queue</span>
+              <span class="pq-lane-badge" id="pq-med-count-badge">0</span>
+            </div>
+            <div class="pq-lane-body" id="pq-med-list"><span class="pq-empty-label">empty</span></div>
+          </div>
+          <div class="pq-lane" id="pq-low-lane">
+            <div class="pq-lane-head low">
+              <span>LOW Queue</span>
+              <span class="pq-lane-badge" id="pq-low-count-badge">0</span>
+            </div>
+            <div class="pq-lane-body" id="pq-low-list"><span class="pq-empty-label">empty</span></div>
+          </div>
+        </div>
+
+        <!-- Scheduling rule -->
+        <div style="display:flex;align-items:center;gap:8px;padding:8px 12px;background:rgba(179,136,255,.08);border:1px solid rgba(179,136,255,.2);border-radius:8px;margin-bottom:12px;font-size:11px;color:var(--text-muted);">
+          <span style="font-size:14px;">&#9889;</span>
+          <span>
+            Always runs <span style="color:var(--red);font-weight:700">HIGH</span> first.
+            If empty &#8594; <span style="color:var(--yellow);font-weight:700">MEDIUM</span>.
+            If empty &#8594; <span style="color:var(--text-muted);font-weight:700">LOW</span>.
+            Within each queue: Round Robin with quantum=<span id="pq-quantum-display" style="color:var(--purple);font-weight:700">2</span> units.
+            Unfinished &#8594; back of same queue.
+          </span>
+        </div>
+
+        <!-- Gantt chart -->
+        <div class="pq-gantt-wrap">
+          <div class="pq-gantt-title">
+            Execution Timeline (Gantt)
+            <span style="color:var(--red)">&#9632; HIGH</span>
+            <span style="color:var(--yellow)">&#9632; MED</span>
+            <span style="color:var(--text-muted)">&#9632; LOW</span>
+            &nbsp;|&nbsp; Clock: <span id="pq-tick" style="color:var(--cyan);font-weight:700">0</span> units
+          </div>
+          <div id="pq-gantt"><span style="font-size:11px;color:var(--text-dim);padding:10px;display:block;">Gantt chart appears here as requests execute...</span></div>
+        </div>
+      </div>
+
+      <div class="pq-controls">
+        <button class="btn btn-danger" onclick="pqAddRequest('high')">+ HIGH</button>
+        <button class="btn btn-warn"   onclick="pqAddRequest('medium')">+ MEDIUM</button>
+        <button class="btn btn-ghost"  onclick="pqAddRequest('low')">+ LOW</button>
+        <button class="btn btn-ghost"  onclick="pqAddRandom(6)">+ Random x6</button>
+        <button class="btn btn-success" onclick="pqLoadBatch()">Load Batch</button>
+        <div style="margin-left:auto;font-size:11px;color:var(--text-muted);">
+          Total queued: <span id="pq-qsize" style="color:var(--purple);font-weight:700;">0</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT panel -->
+    <div class="pq-right">
+      <div class="card">
+        <div class="card-title"><span class="accent">&#9672;</span> Algorithm Steps</div>
+        <div style="display:flex;flex-direction:column;gap:5px;">
+          <div style="padding:7px 10px;background:var(--surface2);border-radius:6px;border:1px solid var(--border);font-size:11px;color:var(--text-muted);"><b style="color:var(--red)">Step 1</b> &#8594; If HIGH queue not empty: pick front request (Round Robin)</div>
+          <div style="padding:7px 10px;background:var(--surface2);border-radius:6px;border:1px solid var(--border);font-size:11px;color:var(--text-muted);"><b style="color:var(--purple)">Step 2</b> &#8594; Run for min(quantum, remaining burst) units</div>
+          <div style="padding:7px 10px;background:var(--surface2);border-radius:6px;border:1px solid var(--border);font-size:11px;color:var(--text-muted);"><b style="color:var(--orange)">Step 3a</b> &#8594; If remaining > 0: push to BACK of same queue</div>
+          <div style="padding:7px 10px;background:var(--green-dim);border-radius:6px;border:1px solid rgba(0,255,135,.2);font-size:11px;color:var(--green);"><b>Step 3b</b> &#8594; If remaining = 0: request COMPLETE &#10004;</div>
+          <div style="padding:7px 10px;background:var(--surface2);border-radius:6px;border:1px solid var(--border);font-size:11px;color:var(--text-muted);"><b style="color:var(--cyan)">Step 4</b> &#8594; Only if HIGH empty: check MEDIUM, then LOW</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="accent">&#9672;</span> Batch Configuration</div>
+        <div style="font-size:11px;color:var(--text-muted);margin-bottom:10px;">Set request counts then press Start or Load Batch:</div>
+        <div style="display:flex;flex-direction:column;gap:7px;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span style="font-size:11px;color:var(--red);min-width:68px;font-weight:700;">HIGH</span>
+            <input type="range" id="pq-high-count" min="0" max="10" value="3" oninput="$('pq-high-val').textContent=this.value" style="flex:1;accent-color:var(--red);">
+            <span id="pq-high-val" style="font-size:12px;color:var(--red);font-weight:700;min-width:18px;text-align:right;">3</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span style="font-size:11px;color:var(--yellow);min-width:68px;font-weight:700;">MEDIUM</span>
+            <input type="range" id="pq-med-count" min="0" max="10" value="3" oninput="$('pq-med-val').textContent=this.value" style="flex:1;accent-color:var(--yellow);">
+            <span id="pq-med-val" style="font-size:12px;color:var(--yellow);font-weight:700;min-width:18px;text-align:right;">3</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span style="font-size:11px;color:var(--text-muted);min-width:68px;font-weight:700;">LOW</span>
+            <input type="range" id="pq-low-count" min="0" max="10" value="3" oninput="$('pq-low-val').textContent=this.value" style="flex:1;accent-color:var(--text-muted);">
+            <span id="pq-low-val" style="font-size:12px;color:var(--text-muted);font-weight:700;min-width:18px;text-align:right;">3</span>
+          </div>
+        </div>
+        <button class="btn btn-success" style="width:100%;margin-top:10px;" onclick="pqLoadBatch()">Load Batch into Queues</button>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="accent">&#9672;</span> Stats</div>
+        <div class="rr-stats-row">
+          <div class="stat-box"><div class="stat-num" id="pq-st-total">0</div><div class="stat-label">Completed</div></div>
+          <div class="stat-box"><div class="stat-num" id="pq-st-high" style="color:var(--red)">0</div><div class="stat-label">HIGH</div></div>
+          <div class="stat-box"><div class="stat-num" id="pq-st-med" style="color:var(--yellow)">0</div><div class="stat-label">MED</div></div>
+          <div class="stat-box"><div class="stat-num" id="pq-st-low" style="color:var(--text-muted)">0</div><div class="stat-label">LOW</div></div>
+        </div>
+      </div>
+
+      <div class="log-panel" style="flex:1;min-height:180px;">
+        <div class="log-header">
+          <span class="log-title">Scheduler Log</span>
+          <button class="log-clear" onclick="clearLog('pq-log')">clear</button>
+        </div>
+        <div class="log-body" id="pq-log"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════
+     PAGE 3  —  COMPARISON
+═══════════════════════════════════════════════ -->
+<div class="page" id="page-cmp">
+  <div class="page-header">
+    <div>
+      <div class="page-title">Algorithm <span>Comparison</span></div>
+      <div class="page-sub">Run both algorithms on the same workload and compare fairness, throughput, and how each handles mixed-priority traffic.</div>
+    </div>
+  </div>
+
+  <div class="cmp-run-section">
+    <button class="btn btn-primary" onclick="runComparison()">▶ Run Comparison (30 requests)</button>
+    <button class="btn btn-ghost" onclick="runComparison(60)">Run 60 requests</button>
+    <div id="cmp-running-msg" style="font-size:12px;color:var(--text-muted);"></div>
+  </div>
+
+  <div class="cmp-grid" id="cmp-grid">
+    <div class="cmp-card" id="cmp-rr-card">
+      <div class="cmp-head">
+        <div class="cmp-head-icon" style="background:var(--cyan-dim);border:1px solid rgba(0,229,255,.2);">⚙</div>
+        <div>
+          <div class="cmp-head-title" style="color:var(--cyan);">Round Robin</div>
+          <div class="cmp-head-sub">Equal distribution, no priority awareness</div>
+        </div>
+      </div>
+      <div class="cmp-body" id="cmp-rr-body">
+        <div style="font-size:12px;color:var(--text-muted);text-align:center;padding:30px 0;">Press "Run Comparison" to see results</div>
+      </div>
+    </div>
+
+    <div class="cmp-card" id="cmp-pq-card">
+      <div class="cmp-head">
+        <div class="cmp-head-icon" style="background:var(--purple-dim);border:1px solid rgba(179,136,255,.2);">🔺</div>
+        <div>
+          <div class="cmp-head-title" style="color:var(--purple);">Priority Queue RR</div>
+          <div class="cmp-head-sub">Priority-aware, weighted servers</div>
+        </div>
+      </div>
+      <div class="cmp-body" id="cmp-pq-body">
+        <div style="font-size:12px;color:var(--text-muted);text-align:center;padding:30px 0;">Press "Run Comparison" to see results</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cmp-verdict" id="cmp-verdict" style="display:none;"></div>
+</div>
+
+<!-- TOAST -->
+<div class="toast hidden" id="toast"></div>
+
+<script src="simulator.js"></script>
+</body>
+</html>
